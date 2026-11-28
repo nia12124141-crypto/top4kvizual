@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "targetsquare",
+  "version": "1.0.0",
+  "name": "TargetSquare",
+  "description": "Neonsquare visual indicator on attacked target",
+  "authors": ["Player"],
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.targetsquare.TargetSquareClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.9",
+    "minecraft": "~1.21.4",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
