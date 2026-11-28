@@ -1,6 +1,5 @@
 package com.targetsquare;
 
-import com.mojang.blaze3d.systems.RenderSystem;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
@@ -8,9 +7,10 @@ import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.ShaderProgramKeys;
 import net.minecraft.client.option.KeyBinding;
-import net.minecraft.client.render.*;
+import net.minecraft.client.render.RenderLayer;
+import net.minecraft.client.render.VertexConsumer;
+import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.LivingEntity;
@@ -108,7 +108,8 @@ public class TargetSquareClient implements ClientModInitializer {
         double z = MathHelper.lerp(tickDelta, currentTarget.prevZ, currentTarget.getZ()) - cam.z;
 
         MatrixStack matrices = context.matrixStack();
-        if (matrices == null) return;
+        VertexConsumerProvider consumers = context.consumers();
+        if (matrices == null || consumers == null) return;
 
         matrices.push();
         matrices.translate(x, y, z);
@@ -129,53 +130,47 @@ public class TargetSquareClient implements ClientModInitializer {
         int r = (baseRgb >> 16) & 0xFF;
         int g = (baseRgb >> 8) & 0xFF;
         int b = baseRgb & 0xFF;
-        int alphaMain = (int) (235 * fade);
-        int alphaGlow = (int) (85 * fade);
+        int alpha = (int) (255 * fade);
 
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.disableCull();
-        RenderSystem.disableDepthTest();
-        RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
+        VertexConsumer lines = consumers.getBuffer(RenderLayer.getLines());
+        MatrixStack.Entry entry = matrices.peek();
 
-        Matrix4f mat = matrices.peek().getPositionMatrix();
+        // Рисуем двойные неоновые уголки квадрата (внешний контур + внутренний для объема)
+        drawBracketsLines(entry, lines, pulse, r, g, b, alpha);
+        drawBracketsLines(entry, lines, pulse * 0.94f, r, g, b, alpha);
 
-        drawBrackets(mat, pulse, 0.075f, r, g, b, alphaGlow);
-        drawBrackets(mat, pulse, 0.032f, r, g, b, alphaMain);
-
-        RenderSystem.enableDepthTest();
-        RenderSystem.enableCull();
-        RenderSystem.disableBlend();
         matrices.pop();
     }
 
-    private void drawBrackets(Matrix4f mat, float size, float thick, int r, int g, int b, int a) {
+    private void drawBracketsLines(MatrixStack.Entry entry, VertexConsumer buf, float size, int r, int g, int b, int a) {
         float len = size * 0.42f;
-        BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
+        Matrix4f mat = entry.getPositionMatrix();
 
         // Левый верхний угол
-        quad(buf, mat, -size, size - thick, -size + len, size, r, g, b, a);
-        quad(buf, mat, -size, size - len, -size + thick, size, r, g, b, a);
+        line(entry, buf, mat, -size, size, -size + len, size, r, g, b, a);
+        line(entry, buf, mat, -size, size, -size, size - len, r, g, b, a);
 
         // Правый верхний угол
-        quad(buf, mat, size - len, size - thick, size, size, r, g, b, a);
-        quad(buf, mat, size - thick, size - len, size, size, r, g, b, a);
+        line(entry, buf, mat, size, size, size - len, size, r, g, b, a);
+        line(entry, buf, mat, size, size, size, size - len, r, g, b, a);
 
         // Левый нижний угол
-        quad(buf, mat, -size, -size, -size + len, -size + thick, r, g, b, a);
-        quad(buf, mat, -size, -size, -size + thick, -size + len, r, g, b, a);
+        line(entry, buf, mat, -size, -size, -size + len, -size, r, g, b, a);
+        line(entry, buf, mat, -size, -size, -size, -size + len, r, g, b, a);
 
         // Правый нижний угол
-        quad(buf, mat, size - len, -size, size, -size + thick, r, g, b, a);
-        quad(buf, mat, size - thick, -size, size, -size + len, r, g, b, a);
-
-        BufferRenderer.drawWithGlobalProgram(buf.end());
+        line(entry, buf, mat, size, -size, size - len, -size, r, g, b, a);
+        line(entry, buf, mat, size, -size, size, -size + len, r, g, b, a);
     }
 
-    private void quad(BufferBuilder buf, Matrix4f mat, float x1, float y1, float x2, float y2, int r, int g, int b, int a) {
-        buf.vertex(mat, x1, y1, 0).color(r, g, b, a);
-        buf.vertex(mat, x1, y2, 0).color(r, g, b, a);
-        buf.vertex(mat, x2, y2, 0).color(r, g, b, a);
-        buf.vertex(mat, x2, y1, 0).color(r, g, b, a);
+    private void line(MatrixStack.Entry entry, VertexConsumer buf, Matrix4f mat, float x1, float y1, float x2, float y2, int r, int g, int b, int a) {
+        float dx = x2 - x1;
+        float dy = y2 - y1;
+        float len = MathHelper.sqrt(dx * dx + dy * dy);
+        float nx = len > 0 ? dx / len : 0;
+        float ny = len > 0 ? dy / len : 1;
+
+        buf.vertex(mat, x1, y1, 0).color(r, g, b, a).normal(entry, nx, ny, 0);
+        buf.vertex(mat, x2, y2, 0).color(r, g, b, a).normal(entry, nx, ny, 0);
     }
 }
